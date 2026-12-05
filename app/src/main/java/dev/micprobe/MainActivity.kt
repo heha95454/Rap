@@ -16,6 +16,8 @@ import android.widget.Button
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -32,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var ble: BleScanner? = null
     private var gatt: GattProbe? = null
     private var spp: SppProbe? = null
+    @Volatile private var pendingSppCapture: SppCapture? = null
     private var selected: String? = null
     private var rowAddresses: List<String> = emptyList()
 
@@ -61,6 +64,13 @@ class MainActivity : AppCompatActivity() {
     private val textExport =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
             writeExport(uri, Exporter.toText())
+        }
+
+    private val sppZipExport =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            val capture = pendingSppCapture
+            pendingSppCapture = null
+            if (uri != null && capture != null) writeSppZip(uri, capture)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -237,12 +247,18 @@ class MainActivity : AppCompatActivity() {
             return
         }
         stopAll()
-        val probe = SppProbe(d) {
+        val probe = SppProbe(d) { capture ->
             spp = null
-            setStatus("Idle (SPP test finished)")
+            ui.post {
+                setStatus("Idle (SPP capture finished)")
+                if (capture != null && capture.bytes.isNotEmpty()) {
+                    pendingSppCapture = capture
+                    sppZipExport.launch("micprobe_spp_${stamp()}.zip")
+                }
+            }
         }
         spp = probe
-        setStatus("Connecting via RFCOMM/SPP (receive-only, 30 s)")
+        setStatus("Connecting via RFCOMM/SPP (receive-only, 30 s / 1 MB)")
         probe.start()
     }
 
@@ -281,6 +297,35 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun writeSppZip(uri: Uri, capture: SppCapture) {
+        try {
+            val metadata = buildString {
+                appendLine("MicProbe read-only SPP capture")
+                appendLine("Device: ${selected ?: "unknown"}")
+                appendLine("Captured bytes: ${capture.bytes.size}")
+                appendLine("Elapsed ms: ${capture.elapsedMs}")
+                appendLine("Reached 1,000,000-byte cap: ${capture.reachedLimit}")
+                appendLine("No application data was transmitted to the device.")
+            }
+            contentResolver.openOutputStream(uri)?.use { raw ->
+                ZipOutputStream(raw).use { zip ->
+                    zip.putNextEntry(ZipEntry("capture.bin"))
+                    zip.write(capture.bytes)
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("chunks.csv"))
+                    zip.write(capture.chunksCsv.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    zip.putNextEntry(ZipEntry("metadata.txt"))
+                    zip.write(metadata.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
+            }
+            ObservationLog.add(Kind.INFO, "export", "Saved SPP capture ZIP: ${capture.bytes.size} raw bytes, ${capture.elapsedMs} ms.")
+        } catch (e: Exception) {
+            ObservationLog.add(Kind.INFO, "export", "SPP capture export failed: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
     // ---------- UI ----------
 
     private fun setStatus(s: String) {
@@ -306,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         val sb = StringBuilder()
         ObservationLog.snapshot().takeLast(300).forEach {
             sb.append(ObservationLog.clock(it.epochMs)).append(" [").append(it.kind).append("] ")
-                .append(it.source).append(": ").append(it.message).append('\n')
+                .append(it.source).append(": ").append(it.message).append('\\n')
         }
         tvLog.text = sb
         logScroll.post { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
