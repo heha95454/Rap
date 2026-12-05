@@ -4,7 +4,7 @@ name: Build MicProbe APK
 on:
   workflow_dispatch:
   push:
-    branches: ["main"]
+    branches: ["main", "micprobe-spp-capture-1.2"]
 
 permissions:
   contents: read
