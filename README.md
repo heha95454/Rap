@@ -49,6 +49,4 @@ The workflow installs JDK 17, Android SDK Platform 34 / Build Tools 34.0.0, and 
 **Important:** this workflow has been added but has not been executed in this environment. The APK is not included here, and a successful build is not yet verified. The resulting APK is a debug build, not a Play Store release. Review the source before publishing it.
 
 
-## SPP receive-only probe
-
-The SPP button connects using the standard RFCOMM Serial Port UUID and listens for incoming bytes for up to 30 seconds (maximum 4096 bytes). It does not write or send application data. No incoming bytes is inconclusive: the device may remain silent until a client sends a request.
+## SPP raw capture (1.2)\n\nThe SPP action receives incoming bytes for up to 30 seconds or 1,000,000 bytes, whichever comes first. It remains receive-only and does not send application data or configuration commands. After capture, Android's document picker saves a ZIP containing:\n\n- `capture.bin` — raw received bytes, unchanged\n- `chunks.csv` — chunk number, elapsed milliseconds, bytes in the chunk, cumulative bytes\n- `metadata.txt` — device address, capture size, duration, and whether the cap was reached\n\nThe 1 MB cap is intended to cover roughly 30 seconds at the previously observed ~27 KB/s rate. The capture alone does not identify the protocol or prove the stream is audio.\n
