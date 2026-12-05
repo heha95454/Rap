@@ -351,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         val sb = StringBuilder()
         ObservationLog.snapshot().takeLast(300).forEach {
             sb.append(ObservationLog.clock(it.epochMs)).append(" [").append(it.kind).append("] ")
-                .append(it.source).append(": ").append(it.message).append('\\n')
+                .append(it.source).append(": ").append(it.message).append('\n')
         }
         tvLog.text = sb
         logScroll.post { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
